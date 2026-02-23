@@ -1,0 +1,463 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String           @id @default(cuid())
+  email            String           @unique
+  password         String
+  name             String
+  userType         String           // 'customer' or 'provider'
+  roles            String[]         @default(["user"])
+  image            String?          // Profile image URL
+  profilePhotoUrl  String?
+  phone            String?
+  deactivatedAt    DateTime?
+  notificationPreferences Json?     @default("{\"messages\": true, \"projectUpdates\": true, \"promotions\": false, \"accountSupport\": true, \"textNotifications\": true, \"emailTips\": true, \"emailRecommendations\": true, \"emailOffers\": false, \"emailFeedback\": true, \"emailReminders\": true, \"featureUpdates\": true}")
+  // Location fields
+  city             String?
+  state            String?
+  zipCode          String?
+  country          String           @default("USA")
+  latitude         Float?
+  longitude        Float?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  provider         Provider?
+  bookings         Booking[]
+  serviceRequests  ServiceRequest[]
+  reviews          Review[]
+  transactions     Transaction[]
+  messages           Message[]
+  threadParticipants ThreadParticipant[]
+  notifications      Notification[]
+  @@map("users")
+}
+
+model Provider {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessName         String?
+  headline             String?
+  bio                  String?
+  profilePhoto         String?            // Cloudinary/Vercel Blob URL
+  serviceRadiusMiles   Int                @default(25)
+  serviceZipCodes      String[]           @default([])
+  serviceAreas         Json?              // {"cities": [...], "zips": [...]}
+  latitude             Float?
+  longitude            Float?
+  tier                 String             @default("TIER_3_STANDARD") // TIER_1_PREMIUM, TIER_2_PRO, TIER_3_STANDARD
+  status               String             @default("pending") // pending, active, suspended
+  verificationStatus   String             @default("pending") // pending, verified, rejected
+  onboardingStep       Int                @default(1)
+  onboardingCompleted  Boolean            @default(false)
+  avgRating            Float              @default(0)
+  totalReviews         Int                @default(0)
+  totalJobsCompleted   Int                @default(0)
+  totalEarnings        Float              @default(0)
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  stripeAccountId      String?            // Stripe Connect account for payouts
+  isLeadsPaused        Boolean            @default(false)
+  providerServices     ProviderService[]
+  categories           ProviderCategory[]
+  answers              ProviderAnswer[]
+  
+  // Experience & Credentials
+  yearsExperience      Int?
+  hasInsurance         Boolean             @default(false)
+  insuranceDocUrl      String?
+  hasBackgroundCheck   Boolean             @default(false)
+  backgroundCheckDocUrl String?
+  licenses             Json?               // [{ name: string, fileUrl?: string }]
+  standOutPoints       String[]            @default([])
+
+  // Preferences
+  availability         Json?               // { mon: { start, end }, ... }
+  responseTimeGoal     String?
+  minJobValue          Float?
+  avoidJobTypes        String[]            @default([])
+  leadMatches          LeadMatch[]
+  quotes               Quote[]
+  bookings             Booking[]
+  transactions         Transaction[]
+
+  media                Media[]            @relation("ProviderMedia")
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  @@map("providers")
+}
+
+// Provider's selected categories
+model ProviderCategory {
+  id         String   @id @default(cuid())
+  providerId String
+  provider   Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  @@unique([providerId, categoryId])
+  @@map("provider_categories")
+}
+
+// Categories for organizing services
+model Category {
+  id                 String             @id @default(cuid())
+  name               String
+  slug               String             @unique
+  description        String?
+  iconUrl            String?
+  displayOrder       Int                @default(0)
+  isActive           Boolean            @default(true)
+  minBudget          Float?             @default(50)
+  maxBudget          Float?             @default(5000)
+  defaultBudget      Float?             @default(500)
+  services           Service[]
+  questions          Question[]
+  providerCategories ProviderCategory[]
+  subCategories      SubCategory[]
+  serviceRequests    ServiceRequest[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  @@map("categories")
+}
+
+// Qualification questions for categories
+model Question {
+  id           String           @id @default(cuid())
+  categoryId   String
+  category     Category         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  questionText String
+  questionType String           // TEXT, NUMBER, BOOLEAN, SELECT, MULTISELECT
+  options      Json?            // Array of strings for SELECT/MULTISELECT
+  isRequired   Boolean          @default(true)
+  displayOrder Int              @default(0)
+  answers      ProviderAnswer[]
+  customerAnswers RequestAnswer[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  @@unique([categoryId, displayOrder])
+  @@map("questions")
+}
+
+model SubCategory {
+  id            String   @id @default(cuid())
+  categoryId    String
+  category      Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name          String
+  slug          String   @unique
+  description   String?
+  imageUrl      String?  // Hero image for card
+  displayOrder  Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  @@map("sub_categories")
+}
+
+// Customer answers to dynamic questions when posting a request
+model RequestAnswer {
+  id               String         @id @default(cuid())
+  serviceRequestId String
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  questionId       String
+  question         Question       @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answerValue      String         // JSON value
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  @@unique([serviceRequestId, questionId])
+  @@map("request_answers")
+}
+
+// Provider answers to qualification questions
+model ProviderAnswer {
+  id          String   @id @default(cuid())
+  providerId  String
+  provider    Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  questionId  String
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answerValue String   // JSON value
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([providerId, questionId])
+  @@map("provider_answers")
+}
+
+// Service types within categories
+model Service {
+  id               String           @id @default(cuid())
+  name             String
+  slug             String
+  description      String?
+  categoryId       String
+  category         Category         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  basePriceMin     Float?
+  basePriceMax     Float?
+  isActive         Boolean          @default(true)
+  providerServices ProviderService[]
+  serviceRequests  ServiceRequest[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  @@unique([slug, categoryId])
+  @@map("services")
+}
+
+// Provider's specific service offerings
+model ProviderService {
+  id          String   @id @default(cuid())
+  providerId  String
+  provider    Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  serviceId   String
+  service     Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  price       Float    // Base/Starting price (legacy support)
+  pricingType String   @default("FIXED") // HOURLY, FIXED, PROJECT, STARTING
+  priceMin    Float?
+  priceMax    Float?
+  unit        String?  // e.g., "hour", "visit", "sqft", "project"
+  description String?  // Service specific description/notes
+  answers     Json?    // Service specific answers { questionId: value }
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([providerId, serviceId])
+  @@map("provider_services")
+}
+
+// Customer service requests (jobs posted)
+model ServiceRequest {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId    String
+  category      Category    @relation(fields: [categoryId], references: [id])
+  serviceId     String?
+  service       Service?    @relation(fields: [serviceId], references: [id])
+  title         String
+  description   String
+  zipCode       String
+  fullAddress   String?
+  city          String?
+  state         String?
+  country       String      @default("USA")
+  latitude      Float?
+  longitude     Float?
+  budgetMin     Float?
+  budgetMax     Float?
+  preferredDate DateTime?
+  scheduleType  String      @default("flexible") // 'flexible' or 'specific'
+  projectStatus String?     // e.g., 'idea_only', 'working_prototype'
+  status        String      @default("PENDING")  // PENDING, ACTIVE, MATCHED, BOOKED, COMPLETED, CANCELLED
+  leadMatches   LeadMatch[]
+  quotes        Quote[]
+  bookings      Booking[]
+  threads       Thread[]
+  media         Media[]     @relation("RequestMedia")
+  answers       RequestAnswer[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  @@map("service_requests")
+}
+
+// Matches between service requests and providers
+model LeadMatch {
+  id               String         @id @default(cuid())
+  serviceRequestId String
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  providerId       String
+  provider         Provider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  status           String         @default("NEW") // NEW, VIEWED, QUOTED, EXPIRED
+  matchScore       Float          @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  @@unique([serviceRequestId, providerId])
+  @@map("lead_matches")
+}
+
+// Provider quotes on service requests
+model Quote {
+  id               String         @id @default(cuid())
+  serviceRequestId String
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  providerId       String
+  provider         Provider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  price            Float
+  message          String?
+  estimatedDays    Int?
+  proposedDates    String?        // JSON array of proposed date strings
+  status           String         @default("PENDING") // PENDING, ACCEPTED, REJECTED
+  booking          Booking?
+
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  @@unique([serviceRequestId, providerId])
+  @@map("quotes")
+}
+
+// Enhanced Booking model
+model Booking {
+  id               String         @id @default(cuid())
+  userId           String
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  providerId       String
+  provider         Provider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  requestId        String?
+  request          ServiceRequest? @relation(fields: [requestId], references: [id])
+  quoteId          String?        @unique
+  quote            Quote?         @relation(fields: [quoteId], references: [id])
+  agreedPrice      Float
+  serviceAddress   String?
+  scheduledDate    DateTime
+  scheduledTimeStart String?      // e.g., "09:00"
+  scheduledTimeEnd   String?      // e.g., "11:00"
+  status           String         @default("confirmed") // confirmed, in_progress, completed, cancelled
+  paymentStatus    String         @default("PENDING") // PENDING, PAID, REFUNDED
+  completedAt      DateTime?
+  transactions     Transaction[]
+  reviews          Review[]
+  threads          Thread[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  @@map("bookings")
+}
+
+// Payment transactions
+model Transaction {
+  id               String   @id @default(cuid())
+  bookingId        String
+  booking          Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id])
+  providerId       String
+  provider         Provider @relation(fields: [providerId], references: [id])
+  type             String   // service_payment, refund, payout
+  amount           Float
+  platformFee      Float    @default(0)
+  providerEarnings Float    @default(0)
+  status           String   @default("PENDING") // PENDING, PAID, FAILED, REFUNDED
+  stripePaymentId  String?
+  stripeSessionId  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  @@map("transactions")
+}
+
+// Reviews
+model Review {
+  id            String   @id @default(cuid())
+  bookingId     String
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  reviewerId    String
+  reviewer      User     @relation(fields: [reviewerId], references: [id])
+  overallRating Int      // 1-5
+  title         String?
+  content       String?
+  status        String   @default("published") // published, hidden, pending
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@map("reviews")
+}
+
+// Messages for real-time chat
+model Thread {
+  id           String              @id @default(cuid())
+  requestId    String?
+  request      ServiceRequest?     @relation(fields: [requestId], references: [id])
+  bookingId    String?
+  booking      Booking?            @relation(fields: [bookingId], references: [id])
+  participants ThreadParticipant[]
+  messages     Message[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  @@index([requestId])
+  @@index([bookingId])
+  @@map("threads")
+}
+
+model ThreadParticipant {
+  id        String   @id @default(cuid())
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastRead  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([threadId, userId])
+  @@map("thread_participants")
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id])
+  content   String
+  readBy    String[] @default([]) // Array of user IDs who read the message
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([threadId])
+  @@index([senderId])
+  @@map("messages")
+}
+
+// Media uploads (images, videos, social embeds)
+model Media {
+  id            String          @id @default(cuid())
+  providerId    String?
+  provider      Provider?       @relation("ProviderMedia", fields: [providerId], references: [id], onDelete: Cascade)
+  requestId     String?
+  request       ServiceRequest? @relation("RequestMedia", fields: [requestId], references: [id], onDelete: Cascade)
+  type          String          // 'image', 'video', 'embed'
+  url           String          // Storage URL (Cloudinary/Vercel Blob) or embed URL
+  thumbnailUrl  String?         // Thumbnail for videos
+  caption       String?
+  altText       String?
+  embedData     Json?           // oEmbed data for social videos
+  embedPlatform String?         // 'youtube', 'instagram', 'tiktok', 'facebook'
+  duration      Int?            // Video duration in seconds
+  order         Int             @default(0) // for reordering
+  fileName      String?         // Original file name
+  publicId      String?         // Storage provider ID for deletion
+  fileSize      Int?            // File size in bytes
+  storageType   String          @default("cloudinary") // 'cloudinary' or 'vercel-blob'
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  @@index([providerId])
+  @@index([requestId])
+  @@map("media")
+}
+
+// Notifications for users
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String   // 'SYSTEM', 'BOOKING', 'MESSAGE', 'LEAD', 'PAYMENT'
+  title     String
+  message   String
+  data      Json?    // { entityId, url, etc. }
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId])
+  @@map("notifications")
+}
+
+// Application settings (admin configurable)
+model AppSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  label     String?  // Human-readable label
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@map("app_settings")
+}
