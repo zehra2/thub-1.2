@@ -357,15 +357,15 @@ async function main() {
             let answerValue: any = 'Sample answer'
             if (q.questionType === 'NUMBER') answerValue = 5 + Math.floor(Math.random() * 10)
             if (q.questionType === 'BOOLEAN') answerValue = true
-            if (q.questionType === 'MULTISELECT' && q.options) {
-                const opts = JSON.parse(q.options)
-                answerValue = opts.slice(0, Math.min(3, opts.length))
-            }
-            if (q.questionType === 'SELECT' && q.options) {
-                const opts = JSON.parse(q.options)
-                answerValue = opts[0]
-            }
+            if (q.questionType === 'MULTISELECT') {
+    const opts = parseOptions(q.options)
+    answerValue = opts.slice(0, Math.min(3, opts.length))
+}
 
+if (q.questionType === 'SELECT') {
+    const opts = parseOptions(q.options)
+    answerValue = opts[0]
+}
             await prisma.providerAnswer.create({
                 data: {
                     providerId: provider.id,
