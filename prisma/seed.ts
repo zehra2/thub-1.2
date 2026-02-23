@@ -242,7 +242,7 @@ async function main() {
                     categoryId: category.id,
                     questionText: q.questionText,
                     questionType: q.questionType,
-                    options: q.options ? JSON.stringify(q.options) : null,
+                    options: q.options ?? undefined,
                     isRequired: q.required,
                     displayOrder: q.order,
                 },
