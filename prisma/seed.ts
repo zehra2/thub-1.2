@@ -242,7 +242,7 @@ async function main() {
                     categoryId: category.id,
                     questionText: q.questionText,
                     questionType: q.questionType,
-                    options: q.options ? JSON.stringify(q.options) : null,
+                    options: q.options ?? null,
                     isRequired: q.required,
                     displayOrder: q.order,
                 },
@@ -358,11 +358,11 @@ async function main() {
             if (q.questionType === 'NUMBER') answerValue = 5 + Math.floor(Math.random() * 10)
             if (q.questionType === 'BOOLEAN') answerValue = true
             if (q.questionType === 'MULTISELECT' && q.options) {
-                const opts = JSON.parse(q.options)
+                const opts = JSON.parse(q.options as string)
                 answerValue = opts.slice(0, Math.min(3, opts.length))
             }
             if (q.questionType === 'SELECT' && q.options) {
-                const opts = JSON.parse(q.options)
+                const opts = JSON.parse(q.options as string)
                 answerValue = opts[0]
             }
 
